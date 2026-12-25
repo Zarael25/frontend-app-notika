@@ -1,13 +1,28 @@
 import { useFonts } from 'expo-font';
+import { useState } from 'react';
 import { StatusBar, StyleSheet, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { LoginScreen } from './src/modules/auth/LoginScreen';
+import { StudentTabs } from './src/navigation/StudentTabs';
 import { WelcomeScreen } from './src/modules/welcome/WelcomeScreen';
 import { Logo } from './src/shared/components/Logo';
 import { colors, fonts } from './src/theme';
 
-const MainScreen = __DEV__ && process.env.EXPO_PUBLIC_SHOW_COMPONENTS === '1'
+const Preview = __DEV__ && process.env.EXPO_PUBLIC_SHOW_COMPONENTS === '1'
   ? require('./src/dev/ComponentPreview').default
-  : WelcomeScreen;
+  : null;
+
+function MainScreen() {
+  const [screen, setScreen] = useState<'welcome' | 'login' | 'student'>('welcome');
+  if (Preview) return <Preview />;
+  if (screen === 'student') {
+    return <StudentTabs onLogout={() => setScreen('welcome')} />;
+  }
+  if (screen === 'login') {
+    return <LoginScreen onBack={() => setScreen('welcome')} onLogin={() => setScreen('student')} />;
+  }
+  return <WelcomeScreen onLogin={() => setScreen('login')} />;
+}
 
 export default function App() {
   const [ready, error] = useFonts(fonts);

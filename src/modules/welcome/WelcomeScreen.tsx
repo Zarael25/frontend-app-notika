@@ -6,7 +6,7 @@ import { Card } from '../../shared/components/Card';
 import { Logo } from '../../shared/components/Logo';
 import { colors, spacing, typography } from '../../theme';
 
-export function WelcomeScreen() {
+export function WelcomeScreen({ onLogin }: { onLogin: () => void }) {
   const [showHelp, setShowHelp] = useState(false);
   const closeHelp = () => setShowHelp(false);
 
@@ -33,7 +33,8 @@ export function WelcomeScreen() {
           </Text>
         </View>
         <View style={styles.action}>
-          <Button label="Cómo ingresar" onPress={() => setShowHelp(true)} />
+          <Button label="Iniciar sesión" onPress={onLogin} />
+          <Button label="Cómo ingresar" variant="secondary" onPress={() => setShowHelp(true)} />
         </View>
       </ScrollView>
       <Modal
@@ -87,7 +88,7 @@ const styles = StyleSheet.create({
   copy: { gap: spacing.md, maxWidth: 340 },
   title: { color: colors.ink, textAlign: 'center' },
   description: { color: colors.muted, textAlign: 'center' },
-  action: { width: '100%', marginTop: spacing.xxl },
+  action: { width: '100%', marginTop: spacing.xl, gap: spacing.sm },
   overlay: { flex: 1, backgroundColor: 'rgba(2, 6, 23, 0.55)' },
   dialog: {
     flexGrow: 1,

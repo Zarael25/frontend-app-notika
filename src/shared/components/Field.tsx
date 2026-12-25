@@ -1,18 +1,22 @@
-import { useState } from 'react';
-import { StyleSheet, Text, TextInput, View, type TextInputProps } from 'react-native';
+import { useState, type ComponentProps, type ReactNode } from 'react';
+import { StyleSheet, Text, TextInput, View } from 'react-native';
 import { colors, radius, spacing, typography } from '../../theme';
 
-type FieldProps = TextInputProps & {
+type FieldProps = ComponentProps<typeof TextInput> & {
+  labelAction?: ReactNode;
   label: string;
   hint?: string;
   error?: string;
 };
 
-export function Field({ label, hint, error, onFocus, onBlur, style, ...props }: FieldProps) {
+export function Field({ label, labelAction, hint, error, onFocus, onBlur, style, ...props }: FieldProps) {
   const [focused, setFocused] = useState(false);
   return (
     <View style={styles.group}>
-      <Text style={[typography.label, styles.label]}>{label}</Text>
+      <View style={styles.header}>
+        <Text style={[typography.label, styles.label]}>{label}</Text>
+        {labelAction}
+      </View>
       <TextInput
         accessibilityLabel={label}
         accessibilityHint={error || hint}
@@ -46,6 +50,7 @@ export function Field({ label, hint, error, onFocus, onBlur, style, ...props }: 
 
 const styles = StyleSheet.create({
   group: { gap: spacing.sm },
+  header: { flexDirection: 'row', justifyContent: 'space-between', flexWrap: 'wrap', gap: spacing.xs },
   label: { color: colors.ink },
   input: {
     color: colors.ink,
