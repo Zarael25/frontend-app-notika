@@ -1,0 +1,32 @@
+{
+  "expo": {
+    "name": "Notika",
+    "slug": "notika",
+    "version": "0.1.0",
+    "platforms": [
+      "android",
+      "ios"
+    ],
+    "icon": "./assets/icon.png",
+    "android": {
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-foreground.png",
+        "backgroundColor": "#F8FAFC"
+      }
+    },
+    "plugins": [
+      [
+        "expo-splash-screen",
+        {
+          "backgroundColor": "#F8FAFC",
+          "image": "./assets/splash-icon.png",
+          "imageWidth": 240,
+          "android": {
+            "image": "./assets/splash-android.png",
+            "imageWidth": 288
+          }
+        }
+      ]
+    ]
+  }
+}
