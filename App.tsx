@@ -1,16 +1,26 @@
-import { Image, StatusBar, StyleSheet, View } from 'react-native';
+import { useFonts } from 'expo-font';
+import { StatusBar, StyleSheet, View } from 'react-native';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { Logo } from './src/shared/components/Logo';
+import { colors, fonts } from './src/theme';
+
+const Preview = __DEV__ ? require('./src/dev/ComponentPreview').default : null;
 
 export default function App() {
+  const [ready, error] = useFonts(fonts);
+  if (error && __DEV__) throw error;
+
   return (
-    <View style={styles.screen}>
+    <SafeAreaProvider>
       <StatusBar barStyle="dark-content" />
-      <Image
-        source={require('./assets/splash-icon.png')}
-        accessibilityLabel="Notika"
-        resizeMode="contain"
-        style={styles.logo}
-      />
-    </View>
+      {ready && Preview ? (
+        <Preview />
+      ) : (
+        <View style={styles.screen}>
+          <Logo size={240} />
+        </View>
+      )}
+    </SafeAreaProvider>
   );
 }
 
@@ -19,12 +29,6 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: '#F8FAFC',
-  },
-  logo: {
-    width: 240,
-    height: 240,
-    maxWidth: '90%',
-    maxHeight: '90%',
+    backgroundColor: colors.background,
   },
 });
