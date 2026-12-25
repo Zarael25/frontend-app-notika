@@ -1,7 +1,9 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useEffect, useState } from 'react';
-import { BackHandler, Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { AppState, BackHandler, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { Dashboard, GradesScreen, NoticeList, SubjectList, TermSelector } from '../modules/dashboard/Dashboard';
+import { currentTerm, getTermData, student, subjects, type Subject, type Term } from '../modules/dashboard/demo';
 import { Button } from '../shared/components/Button';
 import { Logo } from '../shared/components/Logo';
 import { colors, radius, spacing, typography } from '../theme';
@@ -15,88 +17,90 @@ const tabs = [
 
 type TabId = typeof tabs[number]['id'];
 
-const sections = {
-  grades: {
-    title: 'Aún no tienes notas',
-    description: 'Aquí verás las calificaciones de tus prácticos y exámenes cuando tu profe las publique.',
-    color: colors.cyan,
-  },
-  alerts: {
-    title: 'Estás al día',
-    description: 'Aquí encontrarás los avisos que te envíe tu profe.',
-    color: colors.violet,
-  },
-  profile: {
-    title: 'Estudiante de prueba',
-    description: 'Sesión de demostración',
-    color: colors.lime,
-  },
-};
-
 export function StudentTabs({ onLogout }: { onLogout: () => void }) {
   const [active, setActive] = useState<TabId>('home');
+  const [selectedTerm, setSelectedTerm] = useState<Term | null>(null);
+  const [subject, setSubject] = useState<Subject>(subjects[0]);
+  const [showGrades, setShowGrades] = useState(false);
+  const data = getTermData(selectedTerm && selectedTerm <= currentTerm ? selectedTerm : currentTerm, subject);
+  const inDetail = active === 'grades' && showGrades;
+
+  function openTab(tab: TabId) {
+    setShowGrades(false);
+    setActive(tab);
+  }
+
+  useEffect(() => {
+    let backgrounded = AppState.currentState === 'background';
+    const listener = AppState.addEventListener('change', state => {
+      if (state === 'background') backgrounded = true;
+      if (state === 'active' && backgrounded) {
+        backgrounded = false;
+        setSelectedTerm(null);
+        setActive('home');
+      }
+    });
+    return () => listener.remove();
+  }, []);
 
   useEffect(() => {
     if (active === 'home') return;
     const listener = BackHandler.addEventListener('hardwareBackPress', () => {
-      setActive('home');
+      if (inDetail) setShowGrades(false);
+      else setActive('home');
       return true;
     });
     return () => listener.remove();
-  }, [active]);
+  }, [active, inDetail]);
 
   const current = tabs.find(tab => tab.id === active)!;
   return (
     <SafeAreaView style={styles.screen}>
-      <ScrollView key={active} contentContainerStyle={styles.content}>
-        <View style={styles.header}>
-          <Logo symbolOnly size={64} />
-          <Text accessibilityRole="header" style={[typography.title, styles.ink]}>
-            {current.label}
-          </Text>
-        </View>
+      <ScrollView key={active + data.term + inDetail} contentContainerStyle={styles.content}>
         {active === 'home' ? (
-          <View style={styles.home}>
-            <View style={styles.hero}>
-              <View style={styles.greeting}>
-                <Text style={[typography.section, styles.white]}>¡Hola!</Text>
-                <Text style={[typography.body, styles.white]}>¿Qué quieres consultar?</Text>
-              </View>
-              <Image
-                accessible={false}
-                source={require('../../assets/welcome.png')}
-                resizeMode="contain"
-                style={styles.notebook}
-              />
-            </View>
-            {tabs.map(({ id, label, outline }) => {
-              if (id !== 'grades' && id !== 'alerts') return null;
-              return (
-                <Pressable
-                  key={id}
-                  accessibilityRole="button"
-                  onPress={() => setActive(id)}
-                  style={({ pressed }) => [styles.shortcut, pressed && styles.pressed]}
-                >
-                  <View style={[styles.icon, { backgroundColor: sections[id].color }]}>
-                    <Ionicons name={outline} size={24} color={colors.ink} />
-                  </View>
-                  <Text style={[typography.subtitle, styles.shortcutLabel]}>{label}</Text>
-                  <Ionicons name="chevron-forward" size={22} color={colors.muted} />
-                </Pressable>
-              );
-            })}
-          </View>
+          <Dashboard data={data} onSelect={setSelectedTerm} onSubjects={() => openTab('grades')}
+            onOpen={tab => {
+              setShowGrades(tab === 'grades');
+              setActive(tab);
+            }} />
         ) : (
-          <View style={styles.center}>
-            <View style={[styles.badge, { backgroundColor: sections[active].color }]}>
-              <Ionicons name={current.outline} size={40} color={colors.ink} />
-            </View>
-            <Text style={[typography.section, styles.centerTitle]}>{sections[active].title}</Text>
-            <Text style={[typography.body, styles.description]}>{sections[active].description}</Text>
+          <View style={styles.header}>
+            {inDetail ? (
+              <Pressable accessibilityRole="button" accessibilityLabel="Volver a materias"
+                onPress={() => setShowGrades(false)} style={styles.back}>
+                <Ionicons name="arrow-back" size={24} color={colors.ink} />
+              </Pressable>
+            ) : <Logo symbolOnly size={64} />}
+            <Text accessibilityRole="header" style={[typography.title, styles.ink]}>
+              {active === 'grades' && !inDetail ? 'Mis materias' : current.label}
+            </Text>
           </View>
         )}
-        {active === 'profile' && <Button label="Cerrar sesión" onPress={onLogout} />}
+        {active === 'grades' && !inDetail && (
+          <SubjectList data={data} onSelect={setSelectedTerm} onSubject={item => {
+            setSubject(item);
+            setShowGrades(true);
+          }} />
+        )}
+        {inDetail && <GradesScreen data={data} onSelect={setSelectedTerm} />}
+        {active === 'alerts' && (
+          <>
+            <TermSelector data={data} onSelect={setSelectedTerm} />
+            <NoticeList notices={data.notices} />
+          </>
+        )}
+        {active === 'profile' && (
+          <>
+            <View style={styles.center}>
+              <View style={styles.badge}>
+                <Ionicons name={current.outline} size={40} color={colors.ink} />
+              </View>
+              <Text style={[typography.section, styles.centerTitle]}>{student.name}</Text>
+              <Text style={[typography.body, styles.description]}>Sesión de demostración</Text>
+            </View>
+            <Button label="Cerrar sesión" onPress={onLogout} />
+          </>
+        )}
       </ScrollView>
       <View style={styles.bar} accessibilityRole="tablist">
         {tabs.map(({ id, label, icon, outline }) => {
@@ -108,7 +112,7 @@ export function StudentTabs({ onLogout }: { onLogout: () => void }) {
               accessibilityRole="tab"
               accessibilityLabel={label}
               accessibilityState={{ selected }}
-              onPress={() => setActive(id)}
+              onPress={() => openTab(id)}
               style={({ pressed }) => [styles.tab, selected && styles.selected, pressed && styles.pressed]}
             >
               <Ionicons name={selected ? icon : outline} size={23} color={color} />
@@ -122,6 +126,7 @@ export function StudentTabs({ onLogout }: { onLogout: () => void }) {
 }
 
 const styles = StyleSheet.create({
+  back: { padding: spacing.md, borderRadius: radius.pill, backgroundColor: colors.disabled },
   screen: { flex: 1, backgroundColor: colors.background },
   content: {
     flexGrow: 1,
@@ -129,36 +134,12 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: 600,
     padding: spacing.xl,
-    gap: spacing.xl,
+    gap: spacing.lg,
   },
   header: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   ink: { color: colors.ink, flexShrink: 1 },
-  home: { gap: spacing.md },
-  hero: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: colors.ink,
-    borderRadius: radius.card,
-    padding: spacing.xl,
-    marginBottom: spacing.md,
-  },
-  greeting: { flex: 1, gap: spacing.xs },
-  white: { color: colors.surface },
-  notebook: { width: '45%', height: 124 },
-  shortcut: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: colors.surface,
-    borderRadius: radius.card,
-    borderWidth: 1,
-    borderColor: colors.disabled,
-    padding: spacing.lg,
-    gap: spacing.lg,
-  },
-  shortcutLabel: { flex: 1, color: colors.ink },
-  icon: { padding: spacing.md, borderRadius: radius.field },
   center: { flexGrow: 1, alignItems: 'center', justifyContent: 'center', gap: spacing.md },
-  badge: { padding: spacing.xl, borderRadius: radius.pill, marginBottom: spacing.sm },
+  badge: { backgroundColor: colors.lime, padding: spacing.xl, borderRadius: radius.pill, marginBottom: spacing.sm },
   centerTitle: { color: colors.ink, textAlign: 'center' },
   description: { color: colors.muted, textAlign: 'center', maxWidth: 320 },
   bar: {
