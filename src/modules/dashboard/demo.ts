@@ -6,7 +6,12 @@ export const currentTerm = terms.find(term => term === settings.currentTerm) ?? 
 
 export const student = {
   name: 'Sofía',
-  course: '5.º A',
+  surname: 'Fernández',
+  email: 'sofia@colegio.example',
+  school: 'San José',
+  course: '5.º',
+  section: 'A',
+  shift: 'Mañana',
   year: 2026,
 };
 
@@ -51,7 +56,7 @@ const computingGrades: Activity[] = [
 const activitiesBySubject: Record<Subject['id'], Activity[]> = {
   computing: computingGrades,
   math: [
-    { term: 1, id: 'm2', title: 'Ecuaciones lineales', type: 'Examen', date: '23 mar', score: 41, maximum: 45 },
+    { term: 1, id: 'm2', title: 'Ecuaciones lineales', type: 'Examen', date: '23 mar', status: 'updated', score: 41, maximum: 45 },
     { term: 1, id: 'm1', title: 'Expresiones algebraicas', type: 'Práctico', date: '14 mar', score: 37, maximum: 40 },
     { term: 2, id: 'm3', title: 'Sistemas de ecuaciones', type: 'Práctico', date: '10 ago', score: 35, maximum: 40 },
   ],
@@ -61,12 +66,30 @@ const activitiesBySubject: Record<Subject['id'], Activity[]> = {
   science: [],
 };
 
-const computingNotices = [
-  { term: 3, id: 'n4', title: 'Se publicó la nota del proyecto final.', date: '21 nov' },
-  { term: 2, id: 'n3', title: 'Ya puedes revisar el examen de Bases de datos.', date: '15 ago' },
-  { term: 1, id: 'n2', title: 'Ya puedes consultar la nota de Diseño de interfaces.', date: '25 mar' },
-  { term: 1, id: 'n1', title: 'Se publicó el resultado de Lógica de programación.', date: '22 mar' },
+export type Notice = {
+  term: Term;
+  id: string;
+  subjectId: Subject['id'];
+  kind: 'grade' | 'update' | 'average' | 'announcement';
+  title: string;
+  date: string;
+  read?: boolean;
+};
+
+// These are independent deliveries, not events inferred from changes to grades.
+const deliveries: Notice[] = [
+  { term: 3, id: 'n4', subjectId: 'computing', kind: 'grade', title: 'Se publicó la nota del proyecto final.', date: '21 nov' },
+  { term: 2, id: 'n3', subjectId: 'computing', kind: 'grade', title: 'Ya puedes revisar el examen de Bases de datos.', date: '15 ago' },
+  { term: 1, id: 'n2', subjectId: 'computing', kind: 'grade', title: 'Ya puedes consultar tu nota de Diseño de interfaces.', date: '25 mar' },
+  { term: 1, id: 'n5', subjectId: 'math', kind: 'update', title: 'Se actualizó tu nota de Ecuaciones lineales.', date: '24 mar' },
+  { term: 1, id: 'n6', subjectId: 'language', kind: 'announcement', title: 'Trae tu libro de lectura a la próxima clase.', date: '23 mar' },
+  { term: 1, id: 'n1', subjectId: 'computing', kind: 'grade', title: 'Se publicó el resultado de Lógica de programación.', date: '22 mar', read: true },
 ];
+
+if (settings.firstPracticeNoticeSent && settings.terms[1].publishPractice) {
+  deliveries.unshift({ term: 1, id: 'n7', subjectId: 'computing', kind: 'average',
+    title: 'Ya puedes consultar tu promedio de prácticos.', date: '27 mar' });
+}
 
 export function getTermData(term: Term, subject: Subject = subjects[0]) {
   if (term > currentTerm) throw new RangeError('Trimestre no habilitado');
@@ -81,8 +104,7 @@ export function getTermData(term: Term, subject: Subject = subjects[0]) {
     subject,
     activities,
     grades: activities.filter(activity => activity.score !== null),
-    notices: computingNotices.filter(notice => notice.term === term)
-      .map(notice => ({ ...notice, subject: subjects[0].name })),
+    notices: deliveries.filter(notice => notice.term === term),
     categories: [
       { label: 'Prácticos', type: 'Práctico', points: practice, maximum: result.practiceMax },
       { label: 'Exámenes', type: 'Examen', points: exam, maximum: result.examMax },

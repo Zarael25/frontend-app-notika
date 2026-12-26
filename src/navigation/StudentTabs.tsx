@@ -1,10 +1,12 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useEffect, useState } from 'react';
-import { AppState, BackHandler, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, AppState, BackHandler, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { loadPreferences, savePreferences, type Preferences } from '../modules/settings/preferences';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Dashboard, GradesScreen, NoticeList, SubjectList, TermSelector } from '../modules/dashboard/Dashboard';
-import { currentTerm, getTermData, student, subjects, type Subject, type Term } from '../modules/dashboard/demo';
-import { Button } from '../shared/components/Button';
+import { Dashboard, GradesScreen, SubjectList, TermSelector } from '../modules/dashboard/Dashboard';
+import { Inbox, type InboxActions } from '../modules/notices/Inbox';
+import { currentTerm, getTermData, subjects, type Subject, type Term } from '../modules/dashboard/demo';
+import { Profile } from '../modules/profile/Profile';
 import { Logo } from '../shared/components/Logo';
 import { colors, radius, spacing, typography } from '../theme';
 
@@ -19,13 +21,40 @@ type TabId = typeof tabs[number]['id'];
 
 export function StudentTabs({ onLogout }: { onLogout: () => void }) {
   const [active, setActive] = useState<TabId>('home');
+  const [preferences, setPreferences] = useState(loadPreferences);
+
+  function updatePreferences(next: Preferences) {
+    try {
+      savePreferences(next);
+      setPreferences(next);
+    } catch {
+      Alert.alert('No se guardó el cambio', 'Revisa el espacio disponible y vuelve a intentarlo.');
+    }
+  }
   const [selectedTerm, setSelectedTerm] = useState<Term | null>(null);
   const [subject, setSubject] = useState<Subject>(subjects[0]);
   const [showGrades, setShowGrades] = useState(false);
-  const data = getTermData(selectedTerm && selectedTerm <= currentTerm ? selectedTerm : currentTerm, subject);
+  const [filter, setFilter] = useState<Subject | null>(null);
+  const [readIds, setReadIds] = useState(() => new Set<string>());
+  const [fromInbox, setFromInbox] = useState(false);
+  const termData = getTermData(selectedTerm && selectedTerm <= currentTerm ? selectedTerm : currentTerm, subject);
+  const notices = termData.notices.map(item => ({ ...item, read: item.read || readIds.has(item.id) }));
+  const data = { ...termData, notices };
+  const unread = notices.filter(item => !item.read).length;
   const inDetail = active === 'grades' && showGrades;
+  const inbox: InboxActions = {
+    onRead: items => setReadIds(previous => new Set([...previous, ...items.map(item => item.id)])),
+    onGrades: item => {
+      setFromInbox(active === 'alerts');
+      setSubject(item);
+      setShowGrades(true);
+      setActive('grades');
+    },
+  };
 
   function openTab(tab: TabId) {
+    setFromInbox(false);
+    if (tab === 'alerts') setFilter(null);
     setShowGrades(false);
     setActive(tab);
   }
@@ -46,33 +75,41 @@ export function StudentTabs({ onLogout }: { onLogout: () => void }) {
   useEffect(() => {
     if (active === 'home') return;
     const listener = BackHandler.addEventListener('hardwareBackPress', () => {
-      if (inDetail) setShowGrades(false);
+      if (inDetail) {
+        setShowGrades(false);
+        if (fromInbox) setActive('alerts');
+      }
       else setActive('home');
       return true;
     });
     return () => listener.remove();
-  }, [active, inDetail]);
+  }, [active, inDetail, fromInbox]);
 
   const current = tabs.find(tab => tab.id === active)!;
   return (
     <SafeAreaView style={styles.screen}>
       <ScrollView key={active + data.term + inDetail} contentContainerStyle={styles.content}>
         {active === 'home' ? (
-          <Dashboard data={data} onSelect={setSelectedTerm} onSubjects={() => openTab('grades')}
+          <Dashboard data={data} preferences={preferences} inbox={inbox} onSelect={setSelectedTerm} onSubjects={() => openTab('grades')}
             onOpen={tab => {
+              setFromInbox(false);
+              setFilter(null);
               setShowGrades(tab === 'grades');
               setActive(tab);
             }} />
         ) : (
           <View style={styles.header}>
             {inDetail ? (
-              <Pressable accessibilityRole="button" accessibilityLabel="Volver a materias"
-                onPress={() => setShowGrades(false)} style={styles.back}>
+              <Pressable accessibilityRole="button" accessibilityLabel={fromInbox ? 'Volver a avisos' : 'Volver a materias'}
+                onPress={() => {
+                  setShowGrades(false);
+                  if (fromInbox) setActive('alerts');
+                }} style={styles.back}>
                 <Ionicons name="arrow-back" size={24} color={colors.ink} />
               </Pressable>
             ) : <Logo symbolOnly size={64} />}
             <Text accessibilityRole="header" style={[typography.title, styles.ink]}>
-              {active === 'grades' && !inDetail ? 'Mis materias' : current.label}
+              {active === 'profile' ? 'Mi perfil' : active === 'grades' && !inDetail ? 'Mis materias' : current.label}
             </Text>
           </View>
         )}
@@ -86,21 +123,10 @@ export function StudentTabs({ onLogout }: { onLogout: () => void }) {
         {active === 'alerts' && (
           <>
             <TermSelector data={data} onSelect={setSelectedTerm} />
-            <NoticeList notices={data.notices} />
+            <Inbox items={notices} filter={filter} onFilter={setFilter} {...inbox} />
           </>
         )}
-        {active === 'profile' && (
-          <>
-            <View style={styles.center}>
-              <View style={styles.badge}>
-                <Ionicons name={current.outline} size={40} color={colors.ink} />
-              </View>
-              <Text style={[typography.section, styles.centerTitle]}>{student.name}</Text>
-              <Text style={[typography.body, styles.description]}>Sesión de demostración</Text>
-            </View>
-            <Button label="Cerrar sesión" onPress={onLogout} />
-          </>
-        )}
+        {active === 'profile' && <Profile preferences={preferences} onChange={updatePreferences} onLogout={onLogout} />}
       </ScrollView>
       <View style={styles.bar} accessibilityRole="tablist">
         {tabs.map(({ id, label, icon, outline }) => {
@@ -110,12 +136,19 @@ export function StudentTabs({ onLogout }: { onLogout: () => void }) {
             <Pressable
               key={id}
               accessibilityRole="tab"
-              accessibilityLabel={label}
+              accessibilityLabel={id === 'alerts' && preferences.showBadge ? `Avisos, ${unread} sin leer` : label}
               accessibilityState={{ selected }}
               onPress={() => openTab(id)}
               style={({ pressed }) => [styles.tab, selected && styles.selected, pressed && styles.pressed]}
             >
-              <Ionicons name={selected ? icon : outline} size={23} color={color} />
+              <View>
+                <Ionicons name={selected ? icon : outline} size={23} color={color} />
+                {id === 'alerts' && preferences.showBadge && unread > 0 && (
+                  <View style={styles.counter}>
+                    <Text style={[typography.navigation, styles.ink]}>{unread > 99 ? '99+' : unread}</Text>
+                  </View>
+                )}
+              </View>
               <Text style={[typography.navigation, styles.tabLabel, { color }]}>{label}</Text>
             </Pressable>
           );
@@ -126,6 +159,10 @@ export function StudentTabs({ onLogout }: { onLogout: () => void }) {
 }
 
 const styles = StyleSheet.create({
+  counter: {
+    position: 'absolute', top: -5, left: 16, minWidth: 18, paddingHorizontal: 4,
+    alignItems: 'center', backgroundColor: colors.cyan, borderRadius: radius.pill,
+  },
   back: { padding: spacing.md, borderRadius: radius.pill, backgroundColor: colors.disabled },
   screen: { flex: 1, backgroundColor: colors.background },
   content: {
@@ -138,10 +175,6 @@ const styles = StyleSheet.create({
   },
   header: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   ink: { color: colors.ink, flexShrink: 1 },
-  center: { flexGrow: 1, alignItems: 'center', justifyContent: 'center', gap: spacing.md },
-  badge: { backgroundColor: colors.lime, padding: spacing.xl, borderRadius: radius.pill, marginBottom: spacing.sm },
-  centerTitle: { color: colors.ink, textAlign: 'center' },
-  description: { color: colors.muted, textAlign: 'center', maxWidth: 320 },
   bar: {
     flexDirection: 'row',
     alignSelf: 'center',

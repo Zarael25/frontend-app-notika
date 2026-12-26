@@ -1,3 +1,5 @@
+import { NoticeCard, type InboxActions } from '../notices/Inbox';
+import type { Preferences } from '../settings/preferences';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { GradeSection } from '../grades/GradeSection';
 import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
@@ -184,26 +186,9 @@ function GradeList({ grades }: Pick<TermData, 'grades'>) {
   );
 }
 
-export function NoticeList({ notices }: Pick<TermData, 'notices'>) {
-  if (!notices.length) return <Text style={styles.muted}>Aún no tienes avisos.</Text>;
-  return (
-    <Card style={styles.list}>
-      {notices.map((notice, index) => (
-        <View key={notice.id} style={[styles.row, styles.item, index > 0 && styles.divider]}>
-          <View style={[styles.icon, styles.notice]}>
-            <Ionicons name="notifications-outline" size={20} />
-          </View>
-          <View style={styles.details}>
-            <Text style={[typography.cell, styles.ink]}>{notice.title}</Text>
-            <Text style={[typography.helper, styles.muted]}>{notice.subject} · {notice.date}</Text>
-          </View>
-        </View>
-      ))}
-    </Card>
-  );
-}
-
-export function Dashboard({ data, onSelect, onOpen, onSubjects }: TermProps & {
+export function Dashboard({ data, onSelect, onOpen, onSubjects, inbox, preferences }: TermProps & {
+  preferences: Preferences;
+  inbox: InboxActions;
   onOpen: (tab: Destination) => void;
   onSubjects: () => void;
 }) {
@@ -212,20 +197,37 @@ export function Dashboard({ data, onSelect, onOpen, onSubjects }: TermProps & {
       <View style={styles.row}>
         <View style={styles.details}>
           <Text accessibilityRole="header" style={[typography.title, styles.ink]}>¡Hola, {student.name}!</Text>
-          <Text style={[typography.cell, styles.muted]}>{student.course} · Gestión {student.year}</Text>
+          <Text style={[typography.cell, styles.muted]}>{student.course} {student.section} · Gestión {student.year}</Text>
         </View>
         <Logo symbolOnly size={64} />
       </View>
       <TermSelector data={data} onSelect={onSelect} />
-      <Summary data={data} onSubjects={onSubjects} />
-      <View>
-        <SectionLink title="Notas recientes" onPress={() => onOpen('grades')} />
-        <GradeList grades={data.grades.slice(0, 2)} />
-      </View>
-      <View>
-        <SectionLink title="Últimos avisos" onPress={() => onOpen('alerts')} />
-        <NoticeList notices={data.notices.slice(0, 1)} />
-      </View>
+      {preferences.showGrades ? (
+        <>
+          <Summary data={data} onSubjects={onSubjects} />
+          <View>
+            <SectionLink title="Notas recientes" onPress={() => onOpen('grades')} />
+            <GradeList grades={data.grades.slice(0, 2)} />
+          </View>
+        </>
+      ) : (
+        <Card tone="dark" style={styles.summary}>
+          <Ionicons name="eye-off-outline" size={28} color={colors.lime} />
+          <Text style={[typography.subtitle, styles.white]}>Calificaciones ocultas en Inicio</Text>
+          <Pressable accessibilityRole="button" onPress={onSubjects} style={styles.changeSubject}>
+            <Text style={[typography.label, styles.total]}>Ver mis materias</Text>
+            <Ionicons name="arrow-forward" size={18} color={colors.lime} />
+          </Pressable>
+        </Card>
+      )}
+      {preferences.showNotice && (
+        <View>
+          <SectionLink title="Últimos avisos" onPress={() => onOpen('alerts')} />
+          {data.notices[0] ? <NoticeCard item={data.notices[0]} {...inbox} /> : (
+            <Text style={styles.muted}>Aún no tienes avisos.</Text>
+          )}
+        </View>
+      )}
     </>
   );
 }
@@ -265,5 +267,4 @@ const styles = StyleSheet.create({
   icon: { padding: spacing.sm, borderRadius: radius.field },
   practice: { backgroundColor: colors.cyan },
   exam: { backgroundColor: colors.violet },
-  notice: { backgroundColor: colors.lime },
 });

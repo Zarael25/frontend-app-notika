@@ -8,7 +8,7 @@ import { Field } from '../../shared/components/Field';
 import { Logo } from '../../shared/components/Logo';
 import { colors, spacing, typography } from '../../theme';
 
-const example = { identity: 'DEMO01', password: 'notika' };
+import { demoAccount } from './demoAccount';
 
 function showHelp() {
   Alert.alert(
@@ -43,7 +43,7 @@ export function LoginScreen({ onBack, onLogin }: LoginScreenProps) {
     Keyboard.dismiss();
     setSubmitted(true);
     if (!identity.trim() || !password.trim()) return;
-    if (identity.trim().toUpperCase() !== example.identity || password !== example.password) {
+    if (identity.trim().toUpperCase() !== demoAccount.identity || password !== demoAccount.password) {
       setInvalid(true);
       return;
     }
@@ -121,7 +121,7 @@ export function LoginScreen({ onBack, onLogin }: LoginScreenProps) {
         </View>
         <View style={styles.footer}>
           <Text style={[typography.helper, styles.demo]}>
-            Usa solo los datos de prueba{'\n'}Carnet {example.identity} · Contraseña {example.password}
+            Usa solo los datos de prueba{'\n'}Carnet {demoAccount.identity} · Contraseña {demoAccount.password}
           </Text>
           <Button label="Iniciar sesión" onPress={submit} />
         </View>
