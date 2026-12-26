@@ -3,7 +3,8 @@ import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Card } from '../../shared/components/Card';
 import { colors, radius, spacing, typography } from '../../theme';
-import { subjects, type Notice, type Subject } from '../dashboard/demo';
+import { useAcademic } from '../dashboard/academic';
+import type { Notice, Subject } from '../dashboard/demo';
 
 const types = {
   grade: { label: 'Nueva nota', icon: 'document-text-outline', color: colors.cyan },
@@ -18,6 +19,7 @@ export type InboxActions = {
 };
 
 export function NoticeCard({ item, onRead, onGrades }: InboxActions & { item: Notice }) {
+  const { subjects } = useAcademic();
   const subject = subjects.find(s => s.id === item.subjectId);
   const type = types[item.kind];
   const linked = subject && item.kind !== 'announcement';
@@ -64,6 +66,7 @@ export function Inbox({ items, filter, onFilter, ...actions }: InboxActions & {
   filter: Subject | null;
   onFilter: (subject: Subject | null) => void;
 }) {
+  const { subjects } = useAcademic();
   const [expanded, setExpanded] = useState(false);
   const visible = items.filter(item => !filter || filter.id === item.subjectId);
   const unread = visible.filter(item => !item.read);

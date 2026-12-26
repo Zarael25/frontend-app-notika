@@ -8,7 +8,8 @@ import { Field } from '../../shared/components/Field';
 import { Logo } from '../../shared/components/Logo';
 import { colors, spacing, typography } from '../../theme';
 
-import { demoAccount } from './demoAccount';
+import { signIn, type StudentSession } from './mobileSession';
+
 
 function showHelp() {
   Alert.alert(
@@ -20,7 +21,7 @@ function showHelp() {
 
 type LoginScreenProps = {
   onBack: () => void;
-  onLogin: () => void;
+  onLogin: (session: StudentSession) => void;
 };
 
 export function LoginScreen({ onBack, onLogin }: LoginScreenProps) {
@@ -31,23 +32,30 @@ export function LoginScreen({ onBack, onLogin }: LoginScreenProps) {
   const [submitted, setSubmitted] = useState(false);
   const [invalid, setInvalid] = useState(false);
 
+  const [busy,setBusy] = useState(false);
   useEffect(() => {
     const listener = BackHandler.addEventListener('hardwareBackPress', () => {
-      onBack();
+      if (!busy) onBack();
       return true;
     });
     return () => listener.remove();
-  }, [onBack]);
+  }, [onBack,busy]);
 
-  function submit() {
+
+  async function submit() {
+    if (busy) return;
     Keyboard.dismiss();
     setSubmitted(true);
     if (!identity.trim() || !password.trim()) return;
-    if (identity.trim().toUpperCase() !== demoAccount.identity || password !== demoAccount.password) {
-      setInvalid(true);
-      return;
-    }
-    onLogin();
+    setBusy(true);
+    setInvalid(false);
+    try {
+      const session = await signIn(identity.trim(), password);
+      if (session) onLogin(session);
+      else setInvalid(true);
+    } catch {
+      Alert.alert('No se pudo iniciar sesión', 'Comprueba tu conexión y vuelve a intentarlo.');
+    } finally { setBusy(false); }
   }
 
   return (
@@ -57,7 +65,7 @@ export function LoginScreen({ onBack, onLogin }: LoginScreenProps) {
         automaticallyAdjustKeyboardInsets
         keyboardShouldPersistTaps="handled"
       >
-        <Pressable accessibilityRole="button" onPress={onBack} style={styles.back}>
+        <Pressable accessibilityRole="button" disabled={busy} onPress={onBack} style={styles.back}>
           <Text style={[typography.label, styles.ink]}>‹  Volver</Text>
         </Pressable>
         <View style={styles.brand}>
@@ -73,7 +81,7 @@ export function LoginScreen({ onBack, onLogin }: LoginScreenProps) {
             placeholder="Ej. 1234567"
             autoCapitalize="none"
             autoCorrect={false}
-            autoComplete="off"
+            editable={!busy} autoComplete="username"
             value={identity}
             onChangeText={value => {
               setIdentity(value);
@@ -99,7 +107,7 @@ export function LoginScreen({ onBack, onLogin }: LoginScreenProps) {
             placeholder="Tu contraseña"
             autoCapitalize="none"
             autoCorrect={false}
-            autoComplete="off"
+            editable={!busy} autoComplete="current-password"
             secureTextEntry={!visible}
             value={password}
             onChangeText={value => {
@@ -112,7 +120,7 @@ export function LoginScreen({ onBack, onLogin }: LoginScreenProps) {
           />
           {invalid && (
             <Text accessibilityRole="alert" style={[typography.label, styles.error]}>
-              Revisa el carnet y la contraseña de prueba.
+              Revisa el carnet y la contraseña.
             </Text>
           )}
           <Pressable accessibilityRole="button" onPress={showHelp} hitSlop={8} style={styles.help}>
@@ -121,9 +129,9 @@ export function LoginScreen({ onBack, onLogin }: LoginScreenProps) {
         </View>
         <View style={styles.footer}>
           <Text style={[typography.helper, styles.demo]}>
-            Usa solo los datos de prueba{'\n'}Carnet {demoAccount.identity} · Contraseña {demoAccount.password}
+            Las notas y los avisos son de demostración.
           </Text>
-          <Button label="Iniciar sesión" onPress={submit} />
+          <Button loading={busy} label="Iniciar sesión" onPress={submit} />
         </View>
       </ScrollView>
     </SafeAreaView>

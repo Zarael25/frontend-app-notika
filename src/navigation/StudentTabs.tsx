@@ -5,7 +5,10 @@ import { loadPreferences, savePreferences, type Preferences } from '../modules/s
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Dashboard, GradesScreen, SubjectList, TermSelector } from '../modules/dashboard/Dashboard';
 import { Inbox, type InboxActions } from '../modules/notices/Inbox';
-import { currentTerm, getTermData, subjects, type Subject, type Term } from '../modules/dashboard/demo';
+import { Button } from '../shared/components/Button';
+import { academicContext } from '../modules/auth/mobileSession';
+import { AcademicContext, readContext, type Academic } from '../modules/dashboard/academic';
+import { getTermData, type Subject, type Term } from '../modules/dashboard/demo';
 import { Profile } from '../modules/profile/Profile';
 import { Logo } from '../shared/components/Logo';
 import { colors, radius, spacing, typography } from '../theme';
@@ -31,16 +34,32 @@ export function StudentTabs({ onLogout }: { onLogout: () => void }) {
       Alert.alert('No se guardó el cambio', 'Revisa el espacio disponible y vuelve a intentarlo.');
     }
   }
-  const [selectedTerm, setSelectedTerm] = useState<Term | null>(null);
-  const [subject, setSubject] = useState<Subject>(subjects[0]);
+  const [context, setContext] = useState<Academic | null>(null);
+  const [selection, select] = useState<{ periodId?: string }>({});
+  const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
+  const [subjectId, setSubjectId] = useState('');
+  function setSubject(subject: Subject) { setSubjectId(subject.id); }
+  function setSelectedTerm(term: Term) {
+    const period = context?.periods.find(p => p.ordinal === term && p.available);
+    if (period && period.id !== context?.selectedPeriodId) select({ periodId: period.id });
+  }
+
+  useEffect(() => {
+    let live = true;
+    setStatus('loading');
+    academicContext(selection.periodId).then(value => {
+      if (!live) return;
+      if (!value) { onLogout(); return; }
+      setContext(readContext(value));
+      setStatus('ready');
+    }).catch(() => { if (live) setStatus('error'); });
+    return () => { live = false; };
+  }, [selection, onLogout]);
+
   const [showGrades, setShowGrades] = useState(false);
   const [filter, setFilter] = useState<Subject | null>(null);
   const [readIds, setReadIds] = useState(() => new Set<string>());
   const [fromInbox, setFromInbox] = useState(false);
-  const termData = getTermData(selectedTerm && selectedTerm <= currentTerm ? selectedTerm : currentTerm, subject);
-  const notices = termData.notices.map(item => ({ ...item, read: item.read || readIds.has(item.id) }));
-  const data = { ...termData, notices };
-  const unread = notices.filter(item => !item.read).length;
   const inDetail = active === 'grades' && showGrades;
   const inbox: InboxActions = {
     onRead: items => setReadIds(previous => new Set([...previous, ...items.map(item => item.id)])),
@@ -65,7 +84,10 @@ export function StudentTabs({ onLogout }: { onLogout: () => void }) {
       if (state === 'background') backgrounded = true;
       if (state === 'active' && backgrounded) {
         backgrounded = false;
-        setSelectedTerm(null);
+        select({});
+        setFilter(null);
+        setShowGrades(false);
+        setFromInbox(false);
         setActive('home');
       }
     });
@@ -85,10 +107,41 @@ export function StudentTabs({ onLogout }: { onLogout: () => void }) {
     return () => listener.remove();
   }, [active, inDetail, fromInbox]);
 
+  const subject = context?.subjects.find(s => s.id === subjectId) ?? context?.subjects[0];
+  if (status !== 'ready' || !context || !subject) {
+    const empty = status === 'ready' && context;
+    return (
+      <SafeAreaView style={styles.screen}>
+        <ScrollView contentContainerStyle={[styles.content, { justifyContent: 'center' }]}>
+          <Logo size={168} />
+          <Text style={[typography.subtitle, styles.ink]} accessibilityLiveRegion="polite">
+            {status === 'loading' ? 'Consultando tu información académica…' : empty ?
+              context.enrollments.length ? 'Todavía no tienes materias asignadas.' : 'No tienes una inscripción activa.' :
+              'No se pudo consultar el trimestre. Revisa tu conexión.'}
+          </Text>
+          {status !== 'loading' && <>
+            {!empty && selection.periodId && <Button label="Reintentar" onPress={() => select({ ...selection })} />}
+            <Button label="Consultar trimestre vigente" onPress={() => select({})} />
+            {empty ? <AcademicContext.Provider value={context}>
+              <Profile preferences={preferences} onChange={updatePreferences} onLogout={onLogout} />
+            </AcademicContext.Provider> : <Button label="Cerrar sesión" variant="secondary" onPress={onLogout} />}
+          </>}
+        </ScrollView>
+      </SafeAreaView>
+    );
+  }
+  const termData = getTermData(context.term, subject, context.subjects);
+  const notices = termData.notices.map(item => ({ ...item, read: item.read || readIds.has(item.id) }));
+  const data = { ...termData, notices };
+  const unread = notices.filter(item => !item.read).length;
   const current = tabs.find(tab => tab.id === active)!;
   return (
+    <AcademicContext.Provider value={context}>
     <SafeAreaView style={styles.screen}>
       <ScrollView key={active + data.term + inDetail} contentContainerStyle={styles.content}>
+        {active !== 'profile' && <Text style={[typography.helper, styles.ink, styles.sample]}>
+          Notas y avisos de demostración
+        </Text>}
         {active === 'home' ? (
           <Dashboard data={data} preferences={preferences} inbox={inbox} onSelect={setSelectedTerm} onSubjects={() => openTab('grades')}
             onOpen={tab => {
@@ -123,7 +176,7 @@ export function StudentTabs({ onLogout }: { onLogout: () => void }) {
         {active === 'alerts' && (
           <>
             <TermSelector data={data} onSelect={setSelectedTerm} />
-            <Inbox items={notices} filter={filter} onFilter={setFilter} {...inbox} />
+            <Inbox items={notices} filter={context.subjects.find(s => s.id === filter?.id) ?? null} onFilter={setFilter} {...inbox} />
           </>
         )}
         {active === 'profile' && <Profile preferences={preferences} onChange={updatePreferences} onLogout={onLogout} />}
@@ -155,10 +208,12 @@ export function StudentTabs({ onLogout }: { onLogout: () => void }) {
         })}
       </View>
     </SafeAreaView>
+    </AcademicContext.Provider>
   );
 }
 
 const styles = StyleSheet.create({
+  sample: { backgroundColor: colors.disabled, borderRadius: 12, padding: spacing.sm, textAlign: 'center' },
   counter: {
     position: 'absolute', top: -5, left: 16, minWidth: 18, paddingHorizontal: 4,
     alignItems: 'center', backgroundColor: colors.cyan, borderRadius: radius.pill,

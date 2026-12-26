@@ -1,13 +1,13 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { useState } from 'react';
+import { useContext, useState } from 'react';
 import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 import { expo } from '../../../app.json';
 import { Button } from '../../shared/components/Button';
 import { Card } from '../../shared/components/Card';
 import { colors, radius, spacing, typography } from '../../theme';
-import { demoAccount } from '../auth/demoAccount';
-import { student, subjects } from '../dashboard/demo';
-import { PasswordPreview } from './PasswordPreview';
+import { StudentName } from '../auth/StudentName';
+import { useAcademic } from '../dashboard/academic';
+
 import { Settings, type SettingsProps } from '../settings/Settings';
 
 function Fact({ label, value }: { label: string; value: string | number }) {
@@ -20,9 +20,10 @@ function Fact({ label, value }: { label: string; value: string | number }) {
 }
 
 export function Profile({ onLogout, ...settings }: SettingsProps & { onLogout: () => void }) {
-  const [changing, setChanging] = useState(false);
+  const name = useContext(StudentName);
   const [configuring, setConfiguring] = useState(false);
-  const { name, surname, email, course, section, school, shift, year } = student;
+  const { institution, academicYear, enrollments, subjects } = useAcademic();
+  const shifts: Record<string, string> = { morning: 'Mañana', afternoon: 'Tarde', evening: 'Noche', night: 'Noche' };
 
   function confirmLogout() {
     Alert.alert('¿Cerrar sesión?', 'Tendrás que volver a ingresar para consultar tus notas.', [
@@ -35,21 +36,11 @@ export function Profile({ onLogout, ...settings }: SettingsProps & { onLogout: (
     <>
       <Card tone="dark" style={styles.hero}>
         <View style={styles.avatar} accessible={false}>
-          <Text style={[typography.section, styles.ink]}>{name[0]}{surname[0]}</Text>
+          <Text style={[typography.section, styles.ink]}>{name[0]}</Text>
         </View>
         <View style={styles.identity}>
-          <Text style={[typography.section, styles.white]}>{name} {surname}</Text>
-          <Text style={[typography.cell, styles.soft]}>Estudiante · Gestión {year}</Text>
-        </View>
-      </Card>
-      <Card style={styles.card}>
-        <View style={styles.heading}>
-          <Ionicons name="person-outline" size={20} color={colors.ink} />
-          <Text style={[typography.subtitle, styles.ink]}>Datos personales</Text>
-        </View>
-        <View style={styles.grid}>
-          <Fact label="Carnet de identidad" value={`••••${demoAccount.identity.slice(-2)}`} />
-          {email && <Fact label="Correo institucional" value={email} />}
+          <Text style={[typography.section, styles.white]}>{name}</Text>
+          <Text style={[typography.cell, styles.soft]}>Estudiante · Gestión {academicYear}</Text>
         </View>
       </Card>
       <Card style={styles.card}>
@@ -58,20 +49,22 @@ export function Profile({ onLogout, ...settings }: SettingsProps & { onLogout: (
           <Text style={[typography.subtitle, styles.ink]}>Datos académicos</Text>
         </View>
         <View style={styles.grid}>
-          <Fact label="Unidad educativa" value={school} />
+          <Fact label="Unidad educativa" value={institution.name} />
           <Fact label="Materias inscritas" value={subjects.length} />
         </View>
-        <View style={styles.grid}>
-          <Fact label="Curso" value={course} />
-          <Fact label="Paralelo" value={section} />
-          <Fact label="Turno" value={shift} />
-        </View>
+        {enrollments.map(({ course }, index) => (
+          <View key={index} style={styles.grid}>
+            <Fact label="Curso" value={course.grade + '.º'} />
+            <Fact label="Paralelo" value={course.section} />
+            <Fact label="Turno" value={shifts[course.shift] ?? course.shift} />
+          </View>
+        ))}
       </Card>
       <Card style={styles.options}>
-        <Pressable accessibilityRole="button" onPress={() => setChanging(true)}
+        <Pressable accessibilityRole="button" onPress={() => Alert.alert('Contraseña', 'Pide a tu docente que restablezca tu contraseña.')}
           style={({ pressed }) => [styles.option, pressed && styles.pressed]}>
           <Ionicons name="lock-closed-outline" size={20} color={colors.ink} />
-          <Text style={[typography.label, styles.identity]}>Cambiar contraseña</Text>
+          <Text style={[typography.label, styles.identity]}>Ayuda con la contraseña</Text>
           <Ionicons name="chevron-forward" size={18} color={colors.muted} />
         </Pressable>
         <Pressable accessibilityRole="button" onPress={() => setConfiguring(true)}
@@ -83,7 +76,7 @@ export function Profile({ onLogout, ...settings }: SettingsProps & { onLogout: (
       </Card>
       <Button label="Cerrar sesión" variant="secondary" onPress={confirmLogout} />
       <Text style={[typography.helper, styles.muted, styles.version]}>Notika v{expo.version} · Demostración</Text>
-      {changing && <PasswordPreview onClose={() => setChanging(false)} />}
+
       {configuring && <Settings {...settings} onClose={() => setConfiguring(false)} />}
     </>
   );

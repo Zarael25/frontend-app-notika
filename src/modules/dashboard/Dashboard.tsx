@@ -1,3 +1,6 @@
+import { useAcademic } from './academic';
+import { useContext } from 'react';
+import { StudentName } from '../auth/StudentName';
 import { NoticeCard, type InboxActions } from '../notices/Inbox';
 import type { Preferences } from '../settings/preferences';
 import Ionicons from '@expo/vector-icons/Ionicons';
@@ -6,17 +9,18 @@ import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Card } from '../../shared/components/Card';
 import { Logo } from '../../shared/components/Logo';
 import { colors, radius, spacing, typography } from '../../theme';
-import { currentTerm, getTermData, student, subjects, terms, type Subject, type Term, type TermData } from './demo';
+import { getTermData, type Subject, type Term, type TermData } from './demo';
 
 type Destination = 'grades' | 'alerts';
 
 type TermProps = { data: TermData; onSelect: (term: Term) => void };
 
 export function TermSelector({ data, onSelect }: TermProps) {
+  const { periods } = useAcademic();
   return (
     <View style={styles.selector}>
-      {terms.map(term => {
-        const locked = term > currentTerm;
+      {periods.map(({ ordinal: term, available }) => {
+        const locked = !available;
         const selected = term === data.term;
         return (
           <Pressable
@@ -106,12 +110,13 @@ function SectionLink({ title, onPress }: { title: string; onPress: () => void })
 }
 
 export function SubjectList({ data, onSelect, onSubject }: TermProps & { onSubject: (subject: Subject) => void }) {
+  const { subjects } = useAcademic();
   return (
     <>
       <TermSelector data={data} onSelect={onSelect} />
       <View style={styles.group}>
         {subjects.map(subject => {
-          const { grades } = getTermData(data.term, subject);
+          const { grades } = getTermData(data.term, subject, subjects);
           const count = grades.length;
           return (
             <Pressable key={subject.id} accessibilityRole="button" onPress={() => onSubject(subject)}
@@ -192,12 +197,15 @@ export function Dashboard({ data, onSelect, onOpen, onSubjects, inbox, preferenc
   onOpen: (tab: Destination) => void;
   onSubjects: () => void;
 }) {
+  const displayName = useContext(StudentName);
+  const { institution, academicYear } = useAcademic();
+  const { grade, section } = data.subject.course;
   return (
     <>
       <View style={styles.row}>
         <View style={styles.details}>
-          <Text accessibilityRole="header" style={[typography.title, styles.ink]}>¡Hola, {student.name}!</Text>
-          <Text style={[typography.cell, styles.muted]}>{student.course} {student.section} · Gestión {student.year}</Text>
+          <Text accessibilityRole="header" style={[typography.title, styles.ink]}>¡Hola, {displayName.split(' ')[0]}!</Text>
+          <Text style={[typography.cell, styles.muted]}>{institution.name} · {grade}.º {section} · {academicYear}</Text>
         </View>
         <Logo symbolOnly size={64} />
       </View>
