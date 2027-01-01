@@ -6,6 +6,7 @@ import { Button } from '../../shared/components/Button';
 import { Card } from '../../shared/components/Card';
 import { colors, radius, spacing, typography } from '../../theme';
 import { StudentName } from '../auth/StudentName';
+import { confirmLogout } from '../auth/confirmLogout';
 import { useAcademic } from '../dashboard/academic';
 
 import { Settings, type SettingsProps } from '../settings/Settings';
@@ -24,13 +25,6 @@ export function Profile({ onLogout, ...settings }: SettingsProps & { onLogout: (
   const [configuring, setConfiguring] = useState(false);
   const { institution, academicYear, enrollments, subjects } = useAcademic();
   const shifts: Record<string, string> = { morning: 'Mañana', afternoon: 'Tarde', evening: 'Noche', night: 'Noche' };
-
-  function confirmLogout() {
-    Alert.alert('¿Cerrar sesión?', 'Tendrás que volver a ingresar para consultar tus notas.', [
-      { text: 'Cancelar', style: 'cancel' },
-      { text: 'Cerrar sesión', style: 'destructive', onPress: onLogout },
-    ], { cancelable: true });
-  }
 
   return (
     <>
@@ -74,8 +68,8 @@ export function Profile({ onLogout, ...settings }: SettingsProps & { onLogout: (
           <Ionicons name="chevron-forward" size={18} color={colors.muted} />
         </Pressable>
       </Card>
-      <Button label="Cerrar sesión" variant="secondary" onPress={confirmLogout} />
-      <Text style={[typography.helper, styles.muted, styles.version]}>Notika v{expo.version} · Demostración</Text>
+      <Button label="Cerrar sesión" variant="secondary" onPress={()=>confirmLogout(onLogout)} />
+      <Text style={[typography.helper, styles.muted, styles.version]}>Notika v{expo.version}</Text>
 
       {configuring && <Settings {...settings} onClose={() => setConfiguring(false)} />}
     </>

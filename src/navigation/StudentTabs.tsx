@@ -1,14 +1,19 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { useEffect, useState } from 'react';
-import { Alert, AppState, BackHandler, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Alert, BackHandler, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { loadPreferences, savePreferences, type Preferences } from '../modules/settings/preferences';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Dashboard, GradesScreen, SubjectList, TermSelector } from '../modules/dashboard/Dashboard';
-import { Inbox, type InboxActions } from '../modules/notices/Inbox';
+import { Inbox, NoticeCard, type InboxActions } from '../modules/notices/Inbox';
+import {resolveTarget,type NoticeTarget} from '../modules/notices/target';
 import { Button } from '../shared/components/Button';
-import { academicContext } from '../modules/auth/mobileSession';
+import { academicContext, studentInbox, publishedGrades } from '../modules/auth/mobileSession';
+import { useAndroidPush } from '../modules/auth/AndroidPush';
+import { confirmLogout } from '../modules/auth/confirmLogout';
+import { readMessages } from '../modules/notices/messages';
+import type {Notice} from '../modules/dashboard/demo';
 import { AcademicContext, readContext, type Academic } from '../modules/dashboard/academic';
-import { getTermData, type Subject, type Term } from '../modules/dashboard/demo';
+import { getTermData, type Subject, type Term, type TermData } from '../modules/dashboard/demo';
 import { Profile } from '../modules/profile/Profile';
 import { Logo } from '../shared/components/Logo';
 import { colors, radius, spacing, typography } from '../theme';
@@ -22,8 +27,14 @@ const tabs = [
 
 type TabId = typeof tabs[number]['id'];
 
-export function StudentTabs({ onLogout }: { onLogout: () => void }) {
-  const [active, setActive] = useState<TabId>('home');
+export function StudentTabs({ onLogout,destination,arrival,onConsumed,validation }: {
+  validation:number;
+  onLogout: () => void;destination?:NoticeTarget|null;arrival?:number;onConsumed:()=>void;
+}) {
+  const androidPush=useAndroidPush();
+  const [active, setActive] = useState<TabId>(destination===undefined?'home':'alerts');
+  const [target,setTarget]=useState(destination);
+  useEffect(onConsumed,[onConsumed]);
   const [preferences, setPreferences] = useState(loadPreferences);
 
   function updatePreferences(next: Preferences) {
@@ -35,7 +46,7 @@ export function StudentTabs({ onLogout }: { onLogout: () => void }) {
     }
   }
   const [context, setContext] = useState<Academic | null>(null);
-  const [selection, select] = useState<{ periodId?: string }>({});
+  const [selection, select] = useState<{ periodId?: string }>({periodId:destination?.periodId});
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const [subjectId, setSubjectId] = useState('');
   function setSubject(subject: Subject) { setSubjectId(subject.id); }
@@ -44,9 +55,11 @@ export function StudentTabs({ onLogout }: { onLogout: () => void }) {
     if (period && period.id !== context?.selectedPeriodId) select({ periodId: period.id });
   }
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     let live = true;
     setStatus('loading');
+    setMessages(undefined);
+    setGradePage(undefined);
     academicContext(selection.periodId).then(value => {
       if (!live) return;
       if (!value) { onLogout(); return; }
@@ -54,16 +67,76 @@ export function StudentTabs({ onLogout }: { onLogout: () => void }) {
       setStatus('ready');
     }).catch(() => { if (live) setStatus('error'); });
     return () => { live = false; };
-  }, [selection, onLogout]);
+  }, [selection, onLogout,validation]);
 
   const [showGrades, setShowGrades] = useState(false);
-  const [filter, setFilter] = useState<Subject | null>(null);
-  const [readIds, setReadIds] = useState(() => new Set<string>());
+  const reading=useRef(false);
+  const [messages,setMessages]=useState<{period:string;items:Notice[];error?:boolean}>();
+  const [revision,reload]=useState(0);
+  const period=context?.selectedPeriodId;
+  useEffect(()=>{
+    if(!context || status!=='ready')return;
+    const period=context.selectedPeriodId;
+    let live=true;
+    studentInbox(period).then(value=>{
+      if(!live)return;
+      if(!value){onLogout();return;}
+      setMessages({period,items:readMessages(value,period,context.term,context.subjects)});
+    }).catch(()=>{if(live)setMessages({period,items:[],error:true});});
+    return ()=>{live=false;};
+  },[context,status,revision,active,onLogout,arrival]);
+  const notices=messages?.period===period?messages?.items??[]:[];
+  const refresh=()=>reload(n=>n+1);
   const [fromInbox, setFromInbox] = useState(false);
+  useEffect(()=>{
+    if(!target || status!=='ready' || !context || messages?.period!==context.selectedPeriodId)return;
+    const notice=resolveTarget(target,context.selectedPeriodId,messages.items);
+    if(!notice?.gradeSeat)return;
+    setSubjectId(notice.gradeSeat);
+    setFromInbox(true);
+    setShowGrades(true);
+    setActive('grades');
+    setTarget(null);
+  },[target,status,context,messages]);
   const inDetail = active === 'grades' && showGrades;
+  const subject = context?.subjects.find(s => s.id === subjectId) ?? context?.subjects[0];
+  const [gradePage,setGradePage]=useState<{context:Academic;results:Record<string,TermData|null>}>();
+  useEffect(()=>{
+    if(!context || status!=='ready' || !subject || target || (active!=='home' && active!=='grades'))return;
+    if(active==='home' && !preferences.showGrades)return;
+    let live=true;
+    const page=context;
+    const seats=inDetail?[subject]:[subject,...page.subjects.filter(s=>s.id!==subject.id)];
+    setGradePage({context:page,results:{}});
+    async function load(){
+      for(const seat of seats){
+        if(!live)return;
+        let result:TermData|null=null;
+        try{
+          const value=await publishedGrades(seat.id,page.selectedPeriodId);
+          if(!live)return;
+          if(!value){onLogout();return;}
+          result=getTermData(page.term,seat,page.selectedPeriodId,value);
+        }catch{ /* Keep unavailable grades distinct from an empty publication. */ }
+        if(live)setGradePage(previous=>({context:page,results:{...previous?.results,[seat.id]:result}}));
+      }
+    }
+    void load();
+    return ()=>{live=false;};
+  },[context,status,subject,target,active,inDetail,preferences.showGrades,onLogout]);
   const inbox: InboxActions = {
-    onRead: items => setReadIds(previous => new Set([...previous, ...items.map(item => item.id)])),
+    onRead: async items => {
+      if(!period || !items.length || reading.current)return;
+      reading.current=true;
+      try {
+        for(let i=0;i<items.length;i+=500){
+          if(!await studentInbox(period,items.slice(i,i+500).map(item=>item.id))){onLogout();return;}
+        }
+      } catch { Alert.alert('No se pudo confirmar la lectura','Vuelve a consultar Avisos.'); }
+      finally {reading.current=false;refresh();}
+    },
     onGrades: item => {
+      setTarget(null);
       setFromInbox(active === 'alerts');
       setSubject(item);
       setShowGrades(true);
@@ -72,31 +145,16 @@ export function StudentTabs({ onLogout }: { onLogout: () => void }) {
   };
 
   function openTab(tab: TabId) {
+    setTarget(null);
     setFromInbox(false);
-    if (tab === 'alerts') setFilter(null);
     setShowGrades(false);
     setActive(tab);
   }
 
   useEffect(() => {
-    let backgrounded = AppState.currentState === 'background';
-    const listener = AppState.addEventListener('change', state => {
-      if (state === 'background') backgrounded = true;
-      if (state === 'active' && backgrounded) {
-        backgrounded = false;
-        select({});
-        setFilter(null);
-        setShowGrades(false);
-        setFromInbox(false);
-        setActive('home');
-      }
-    });
-    return () => listener.remove();
-  }, []);
-
-  useEffect(() => {
     if (active === 'home') return;
     const listener = BackHandler.addEventListener('hardwareBackPress', () => {
+      if(target){setTarget(null);return true;}
       if (inDetail) {
         setShowGrades(false);
         if (fromInbox) setActive('alerts');
@@ -105,9 +163,23 @@ export function StudentTabs({ onLogout }: { onLogout: () => void }) {
       return true;
     });
     return () => listener.remove();
-  }, [active, inDetail, fromInbox]);
+  }, [active, inDetail, fromInbox,target]);
 
-  const subject = context?.subjects.find(s => s.id === subjectId) ?? context?.subjects[0];
+  const inboxContent=messages?.period!==period?<Text>Consultando avisos…</Text>:messages?.error?
+    <Text>No se pudieron cargar los avisos. Comprueba tu conexión y vuelve a intentar.</Text>:
+    <Inbox key={period} items={notices} {...inbox} />;
+  if(target && status==='ready' && context){
+    const item=resolveTarget(target,context.selectedPeriodId,notices);
+    return <AcademicContext.Provider value={context}><SafeAreaView style={styles.screen}>
+      <ScrollView contentContainerStyle={styles.content}>
+        <Text accessibilityRole="header" style={[typography.title,styles.ink]}>Detalle del aviso</Text>
+        {messages?.period!==period ? <Text>Consultando aviso…</Text> : messages?.error ?
+          <Button label="Reintentar conexión" onPress={refresh}/> : item ?
+          <NoticeCard item={item} {...inbox}/> : <Text>Este aviso no está disponible para tu cuenta.</Text>}
+        <Button label="Volver a avisos" onPress={()=>setTarget(null)}/>
+      </ScrollView>
+    </SafeAreaView></AcademicContext.Provider>;
+  }
   if (status !== 'ready' || !context || !subject) {
     const empty = status === 'ready' && context;
     return (
@@ -121,35 +193,43 @@ export function StudentTabs({ onLogout }: { onLogout: () => void }) {
           </Text>
           {status !== 'loading' && <>
             {!empty && selection.periodId && <Button label="Reintentar" onPress={() => select({ ...selection })} />}
-            <Button label="Consultar trimestre vigente" onPress={() => select({})} />
+            <Button label="Consultar trimestre vigente" onPress={() => {setTarget(null);select({});}} />
             {empty ? <AcademicContext.Provider value={context}>
-              <Profile preferences={preferences} onChange={updatePreferences} onLogout={onLogout} />
-            </AcademicContext.Provider> : <Button label="Cerrar sesión" variant="secondary" onPress={onLogout} />}
+              <Text style={typography.title}>Avisos</Text>
+              {androidPush}
+              {context.periods.filter(p=>p.available).map(p=><Button key={p.id}
+                label={'Trimestre '+p.ordinal} variant={period===p.id?'primary':'secondary'}
+                onPress={()=>select({periodId:p.id})}/>)}
+              <Button label="Actualizar avisos" variant="secondary" onPress={refresh}/>
+              {inboxContent}
+              <Profile phone={androidPush} preferences={preferences} onChange={updatePreferences} onLogout={onLogout} />
+            </AcademicContext.Provider> : <Button label="Cerrar sesión" variant="secondary" onPress={()=>confirmLogout(onLogout)} />}
           </>}
         </ScrollView>
       </SafeAreaView>
     );
   }
-  const termData = getTermData(context.term, subject, context.subjects);
-  const notices = termData.notices.map(item => ({ ...item, read: item.read || readIds.has(item.id) }));
-  const data = { ...termData, notices };
+  const results=gradePage?.context===context?gradePage.results:{};
+  const termData=results[subject.id];
+  const data=termData?{...termData,notices}:null;
+  const loadingGrades=<>
+    <TermSelector data={context} onSelect={setSelectedTerm}/>
+    <Text style={typography.cell}>{termData===null?'No se pudieron consultar las notas publicadas.':'Consultando notas…'}</Text>
+    {termData===null && <Button label="Reintentar" onPress={()=>select({...selection})}/>}
+  </>;
   const unread = notices.filter(item => !item.read).length;
+  const badgeLabel=messages?.period!==period?'Consultando avisos':messages?.error?
+    'Avisos, contador no disponible':`Avisos, ${unread} sin leer`;
   const current = tabs.find(tab => tab.id === active)!;
   return (
     <AcademicContext.Provider value={context}>
     <SafeAreaView style={styles.screen}>
-      <ScrollView key={active + data.term + inDetail} contentContainerStyle={styles.content}>
-        {active !== 'profile' && <Text style={[typography.helper, styles.ink, styles.sample]}>
-          Notas y avisos de demostración
-        </Text>}
+      <ScrollView key={active + context.term + inDetail} contentContainerStyle={styles.content}>
         {active === 'home' ? (
-          <Dashboard data={data} preferences={preferences} inbox={inbox} onSelect={setSelectedTerm} onSubjects={() => openTab('grades')}
-            onOpen={tab => {
-              setFromInbox(false);
-              setFilter(null);
-              setShowGrades(tab === 'grades');
-              setActive(tab);
-            }} />
+          <Dashboard subject={subject} results={results} retry={()=>select({...selection})}
+            notices={messages?.period!==period?undefined:messages?.error?null:notices}
+            preferences={preferences} inbox={inbox} onSelect={setSelectedTerm}
+            onSubjects={() => openTab('grades')} onOpen={openTab}/>
         ) : (
           <View style={styles.header}>
             {inDetail ? (
@@ -167,19 +247,22 @@ export function StudentTabs({ onLogout }: { onLogout: () => void }) {
           </View>
         )}
         {active === 'grades' && !inDetail && (
-          <SubjectList data={data} onSelect={setSelectedTerm} onSubject={item => {
+          <SubjectList data={context} results={results} onSelect={setSelectedTerm} onSubject={item => {
             setSubject(item);
             setShowGrades(true);
           }} />
         )}
-        {inDetail && <GradesScreen data={data} onSelect={setSelectedTerm} />}
+        {inDetail && (data?<GradesScreen data={data} onSelect={setSelectedTerm} />:loadingGrades)}
+        {active==='grades' && <Button label="Actualizar notas" variant="secondary" onPress={()=>select({...selection})}/>}
         {active === 'alerts' && (
           <>
-            <TermSelector data={data} onSelect={setSelectedTerm} />
-            <Inbox items={notices} filter={context.subjects.find(s => s.id === filter?.id) ?? null} onFilter={setFilter} {...inbox} />
+            <TermSelector data={context} onSelect={setSelectedTerm} />
+            {androidPush}
+            <Button label="Actualizar avisos" variant="secondary" onPress={refresh} />
+            {inboxContent}
           </>
         )}
-        {active === 'profile' && <Profile preferences={preferences} onChange={updatePreferences} onLogout={onLogout} />}
+        {active === 'profile' && <Profile phone={androidPush} preferences={preferences} onChange={updatePreferences} onLogout={onLogout} />}
       </ScrollView>
       <View style={styles.bar} accessibilityRole="tablist">
         {tabs.map(({ id, label, icon, outline }) => {
@@ -189,7 +272,7 @@ export function StudentTabs({ onLogout }: { onLogout: () => void }) {
             <Pressable
               key={id}
               accessibilityRole="tab"
-              accessibilityLabel={id === 'alerts' && preferences.showBadge ? `Avisos, ${unread} sin leer` : label}
+              accessibilityLabel={id === 'alerts' && preferences.showBadge ? badgeLabel : label}
               accessibilityState={{ selected }}
               onPress={() => openTab(id)}
               style={({ pressed }) => [styles.tab, selected && styles.selected, pressed && styles.pressed]}
@@ -213,7 +296,6 @@ export function StudentTabs({ onLogout }: { onLogout: () => void }) {
 }
 
 const styles = StyleSheet.create({
-  sample: { backgroundColor: colors.disabled, borderRadius: 12, padding: spacing.sm, textAlign: 'center' },
   counter: {
     position: 'absolute', top: -5, left: 16, minWidth: 18, paddingHorizontal: 4,
     alignItems: 'center', backgroundColor: colors.cyan, borderRadius: radius.pill,

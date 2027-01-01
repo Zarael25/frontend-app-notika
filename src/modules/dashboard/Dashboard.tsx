@@ -9,13 +9,14 @@ import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Card } from '../../shared/components/Card';
 import { Logo } from '../../shared/components/Logo';
 import { colors, radius, spacing, typography } from '../../theme';
-import { getTermData, type Subject, type Term, type TermData } from './demo';
+import type { Notice, Subject, Term, TermData } from './demo';
+import { homeGrades, type Results } from './home';
 
 type Destination = 'grades' | 'alerts';
 
 type TermProps = { data: TermData; onSelect: (term: Term) => void };
 
-export function TermSelector({ data, onSelect }: TermProps) {
+export function TermSelector({ data, onSelect }: {data:Pick<TermData,'term'>;onSelect:(term:Term)=>void}) {
   const { periods } = useAcademic();
   return (
     <View style={styles.selector}>
@@ -109,15 +110,18 @@ function SectionLink({ title, onPress }: { title: string; onPress: () => void })
   );
 }
 
-export function SubjectList({ data, onSelect, onSubject }: TermProps & { onSubject: (subject: Subject) => void }) {
+export function SubjectList({ data, onSelect, onSubject,results }: {
+  data:Pick<TermData,'term'>;onSelect:(term:Term)=>void;onSubject:(subject:Subject)=>void;
+  results:Record<string,TermData|null|undefined>;
+}) {
   const { subjects } = useAcademic();
   return (
     <>
       <TermSelector data={data} onSelect={onSelect} />
       <View style={styles.group}>
         {subjects.map(subject => {
-          const { grades } = getTermData(data.term, subject, subjects);
-          const count = grades.length;
+          const result=results[subject.id];
+          const count=result?.grades.length;
           return (
             <Pressable key={subject.id} accessibilityRole="button" onPress={() => onSubject(subject)}
               style={({ pressed }) => pressed && styles.pressed}>
@@ -128,7 +132,8 @@ export function SubjectList({ data, onSelect, onSubject }: TermProps & { onSubje
                 <View style={styles.details}>
                   <Text style={[typography.subtitle, styles.ink]}>{subject.name}</Text>
                   <Text style={[typography.cell, styles.muted]}>
-                    {count === 0 ? 'Sin notas publicadas' : count === 1 ? '1 nota publicada' : `${count} notas publicadas`}
+                    {result===null?'No se pudieron consultar las notas':count===undefined?'Consultando notas…':
+                      count === 0 ? 'Sin notas publicadas' : count === 1 ? '1 nota publicada' : `${count} notas publicadas`}
                   </Text>
                 </View>
                 <Ionicons name="chevron-forward" size={20} color={colors.muted} />
@@ -169,37 +174,46 @@ export function GradesScreen({ data, onSelect }: TermProps) {
   );
 }
 
-function GradeList({ grades }: Pick<TermData, 'grades'>) {
+function GradeList({ grades, open }: {grades:ReturnType<typeof homeGrades>['recent'];open:(s:Subject)=>void}) {
   if (!grades.length) return <Text style={styles.muted}>Sin notas publicadas.</Text>;
   return (
     <Card style={styles.list}>
       {grades.map((grade, index) => (
-        <View key={grade.id} style={[styles.row, styles.item, index > 0 && styles.divider]}>
+        <Pressable key={grade.subject.id+grade.id} accessibilityRole="button" onPress={()=>open(grade.subject)}
+          style={[styles.row, styles.item, index > 0 && styles.divider]}>
           <View style={[styles.icon, grade.type === 'Práctico' ? styles.practice : styles.exam]}>
             <Ionicons name={grade.type === 'Práctico' ? 'pencil' : 'document-text-outline'} size={20} />
           </View>
           <View style={styles.details}>
             <Text style={[typography.label, styles.ink]}>{grade.title}</Text>
-            <Text style={[typography.helper, styles.muted]}>{grade.type} · {grade.date}</Text>
+            <Text style={[typography.helper, styles.muted]}>{grade.subject.name} · {grade.date}</Text>
           </View>
           <Text style={[typography.subtitle, styles.ink]}>
             {grade.score}<Text style={[typography.helper, styles.muted]}>/{grade.maximum}</Text>
           </Text>
-        </View>
+        </Pressable>
       ))}
     </Card>
   );
 }
 
-export function Dashboard({ data, onSelect, onOpen, onSubjects, inbox, preferences }: TermProps & {
+export function Dashboard({ subject, results, notices, onSelect, onOpen, onSubjects, inbox, preferences, retry }: {
+  subject:Subject;
+  results:Results;
+  notices:Notice[]|null|undefined;
+  onSelect:(term:Term)=>void;
+  retry:()=>void;
   preferences: Preferences;
   inbox: InboxActions;
   onOpen: (tab: Destination) => void;
   onSubjects: () => void;
 }) {
   const displayName = useContext(StudentName);
-  const { institution, academicYear } = useAcademic();
-  const { grade, section } = data.subject.course;
+  const { institution, academicYear, subjects,term } = useAcademic();
+  const { grade, section } = subject.course;
+  const data=results[subject.id];
+  const {loading,failed,recent}=homeGrades(subjects,results,term);
+  const unread=notices?.filter(n=>!n.read).length;
   return (
     <>
       <View style={styles.row}>
@@ -209,13 +223,23 @@ export function Dashboard({ data, onSelect, onOpen, onSubjects, inbox, preferenc
         </View>
         <Logo symbolOnly size={64} />
       </View>
-      <TermSelector data={data} onSelect={onSelect} />
+      <TermSelector data={{term}} onSelect={onSelect} />
+      <View style={styles.row}>
+        <Pressable accessibilityRole="button" onPress={onSubjects} style={[styles.details,styles.stat]}>
+          <Text style={[typography.label,styles.ink]}>{subjects.length===1?'1 materia':subjects.length+' materias'}</Text>
+        </Pressable>
+        {preferences.showBadge && <Pressable accessibilityRole="button" onPress={()=>onOpen('alerts')} style={[styles.details,styles.stat]}>
+          <Text style={[typography.label,styles.ink]}>{unread===undefined?'Ver avisos':unread+' sin leer'}</Text>
+        </Pressable>}
+      </View>
       {preferences.showGrades ? (
         <>
-          <Summary data={data} onSubjects={onSubjects} />
+          {data && <Summary data={data} onSubjects={onSubjects} />}
           <View>
             <SectionLink title="Notas recientes" onPress={() => onOpen('grades')} />
-            <GradeList grades={data.grades.slice(0, 2)} />
+            {(recent.length>0 || (!loading && !failed)) && <GradeList grades={recent} open={inbox.onGrades} />}
+            {loading && <Text style={styles.muted}>Consultando notas…</Text>}
+            {failed && <Text style={styles.muted}>No se pudieron consultar todas las materias.</Text>}
           </View>
         </>
       ) : (
@@ -230,17 +254,24 @@ export function Dashboard({ data, onSelect, onOpen, onSubjects, inbox, preferenc
       )}
       {preferences.showNotice && (
         <View>
-          <SectionLink title="Últimos avisos" onPress={() => onOpen('alerts')} />
-          {data.notices[0] ? <NoticeCard item={data.notices[0]} {...inbox} /> : (
+          <SectionLink title="Último aviso" onPress={() => onOpen('alerts')} />
+          {notices===undefined?<Text style={styles.muted}>Consultando avisos…</Text>:
+            notices===null?<Text style={styles.muted}>No se pudieron consultar los avisos.</Text>:
+            notices[0] ? <NoticeCard item={notices[0]} {...inbox} /> : (
             <Text style={styles.muted}>Aún no tienes avisos.</Text>
           )}
         </View>
       )}
+      <Pressable accessibilityRole="button" style={styles.changeSubject} onPress={retry}>
+        <Ionicons name="refresh-outline" size={20} color={colors.ink}/>
+        <Text style={[typography.label,styles.ink]}>Actualizar inicio</Text>
+      </Pressable>
     </>
   );
 }
 
 const styles = StyleSheet.create({
+  stat:{backgroundColor:colors.disabled,padding:spacing.md,borderRadius:radius.field,alignItems:'center'},
   subjectRow: { flexDirection: 'row', alignItems: 'center', padding: spacing.lg, gap: spacing.md },
   changeSubject: { flexDirection: 'row', gap: spacing.sm, alignItems: 'center', minHeight: 44 },
   selector: { flexDirection: 'row', backgroundColor: colors.disabled, padding: spacing.xs, borderRadius: radius.pill },

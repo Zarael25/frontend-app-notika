@@ -8,7 +8,7 @@ import { Field } from '../../shared/components/Field';
 import { Logo } from '../../shared/components/Logo';
 import { colors, spacing, typography } from '../../theme';
 
-import { signIn, type StudentSession } from './mobileSession';
+import { loginEnvironment, signIn, type StudentSession } from './mobileSession';
 
 
 function showHelp() {
@@ -75,6 +75,7 @@ export function LoginScreen({ onBack, onLogin }: LoginScreenProps) {
           <View style={styles.intro}>
             <Text accessibilityRole="header" style={[typography.title, styles.ink]}>¡Hola de nuevo!</Text>
             <Text style={[typography.body, styles.muted]}>Ingresa para consultar tus notas y avisos.</Text>
+            {loginEnvironment && <Text style={[typography.label, styles.ink]}>{loginEnvironment}</Text>}
           </View>
           <Field
             label="Carnet de identidad"
@@ -129,7 +130,7 @@ export function LoginScreen({ onBack, onLogin }: LoginScreenProps) {
         </View>
         <View style={styles.footer}>
           <Text style={[typography.helper, styles.demo]}>
-            Las notas y los avisos son de demostración.
+            Consulta tus notas publicadas y avisos.
           </Text>
           <Button loading={busy} label="Iniciar sesión" onPress={submit} />
         </View>

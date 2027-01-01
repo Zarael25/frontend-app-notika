@@ -2,19 +2,21 @@ import * as SecureStore from 'expo-secure-store';
 
 const base = process.env.EXPO_PUBLIC_API_URL?.replace(/\/$/, '') || (__DEV__ ? 'http://127.0.0.1:4000/api/v1' : '');
 const local = __DEV__ && /^http:\/\/(127\.0\.0\.1|localhost|10\.0\.2\.2):4000\/api\/v1$/.test(base);
-const apiMode = local || /^https:\/\/[^/]+\//.test(base);
-const key = __DEV__ ? 'notika.dev.mobile.v1' : 'notika.mobile.v1';
+const lab = __DEV__ && base === 'http://127.0.0.1:14016/api/v1';
+export const loginEnvironment = lab ? 'Prueba aislada · Solo cuenta ficticia' : local ? 'Notika · Servidor habitual' : null;
+const apiMode = lab || local || /^https:\/\/[^/]+\//.test(base);
+const key = lab ? 'notika.m16.local.v1' : __DEV__ ? 'notika.dev.mobile.v1' : 'notika.mobile.v1';
 type Session = { channel: string; tokenType: string; accessToken: string; refreshToken: string; expiresAt: string; refreshExpiresAt: string };
 let access: { token:string; until:number } | undefined;
 
 
-async function request(route: string, body?: object, token?: string) {
+async function request(route: string, body?: object, token?: string, method = body ? 'POST' : 'GET') {
   if (!apiMode) throw new Error('Dirección de API inválida');
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 15000);
   try {
     return await fetch(base + '/' + route, {
-      method: body ? 'POST' : 'GET', credentials:'omit', signal:controller.signal,
+      method, credentials:'omit', signal:controller.signal,
       headers:{'Content-Type':'application/json', ...(token ? {Authorization:'Bearer '+token} : {})},
       body: body ? JSON.stringify(body) : undefined,
     });
@@ -95,6 +97,21 @@ function serial<T>(task: () => Promise<T>) {
 }
 
 export const resume = () => serial(profile);
+export const pushLab = lab;
+export const localAndroid = local || lab;
+export const androidStatus = () => serial(async()=>{
+  const state=await studentData('devices/current') as {pushEnabled?:boolean;platform?:string}|null;
+  if(typeof state?.pushEnabled!=='boolean')throw Error('Sin sesión');
+  return state.pushEnabled && state.platform==='android';
+});
+export const registerAndroid = (pushToken:string|null) => serial(async () => {
+  if (!localAndroid || !access) return false;
+  const token = await accessToken();
+  if (!token) return false;
+  const body=pushToken?{platform:'android',pushEnabled:true,pushToken}:{platform:'android',pushEnabled:false};
+  const response = await request('devices/current',body,token,'PUT');
+  return response.ok;
+});
 export const signIn = (identity: string, password: string) => serial(() => login(identity, password));
 export const signOut = () => serial(async () => {
   try {
@@ -108,18 +125,27 @@ export const signOut = () => serial(async () => {
   }
 });
 
-export const academicContext = (periodId?: string) => serial(async () => {
-  const route = 'academic/context' + (periodId ? '?periodId=' + encodeURIComponent(periodId) : '');
+async function studentData(route:string,body?:object) {
   let token = await accessToken();
   if (!token) return null;
-  let response = await request(route, undefined, token);
+  let response = await request(route, body, token);
   if (response.status === 401) {
     access = undefined;
     token = await accessToken();
     if (!token) return null;
-    response = await request(route, undefined, token);
+    response = await request(route, body, token);
   }
   if (response.status === 401) return forget();
-  if (!response.ok) throw new Error('Contexto académico no disponible');
+  if (!response.ok) throw new Error('Consulta no disponible');
   return response.json() as Promise<unknown>;
-});
+}
+
+export const academicContext = (periodId?: string) => serial(() =>
+  studentData('academic/context' + (periodId ? '?periodId=' + encodeURIComponent(periodId) : '')));
+
+export const publishedGrades=(seat:string,period:string)=>serial(()=>studentData(
+  'grades?classEnrollmentId='+encodeURIComponent(seat)+'&periodId='+encodeURIComponent(period)));
+
+export const studentInbox = (periodId:string,notificationIds?:string[]) => serial(() =>
+  notificationIds ? studentData('notifications/read',{periodId,notificationIds}) :
+    studentData('notifications?periodId='+encodeURIComponent(periodId)));

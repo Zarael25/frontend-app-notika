@@ -6,6 +6,7 @@ import { colors, radius, spacing, typography } from '../../theme';
 import { defaults, type Preferences } from './preferences';
 
 export type SettingsProps = {
+  phone?:React.ReactNode;
   preferences: Preferences;
   onChange: (value: Preferences) => void;
 };
@@ -29,7 +30,7 @@ function Option({ title, description, value, onChange }: {
   );
 }
 
-export function Settings({ preferences, onChange, onClose }: SettingsProps & { onClose: () => void }) {
+export function Settings({ preferences, onChange, onClose,phone }: SettingsProps & { onClose: () => void }) {
   function reset() {
     Alert.alert('¿Restablecer preferencias?', 'Se volverán a mostrar las calificaciones y el último aviso en Inicio, y el contador de Avisos.', [
       { text: 'Cancelar', style: 'cancel' },
@@ -48,7 +49,7 @@ export function Settings({ preferences, onChange, onClose }: SettingsProps & { o
             </Pressable>
             <Text accessibilityRole="header" style={[typography.title, styles.ink]}>Configuración</Text>
           </View>
-          <Text style={[typography.cell, styles.muted]}>Tus preferencias se guardan en este dispositivo.</Text>
+          <Text style={[typography.cell, styles.muted]}>Estos ajustes de pantalla se aplican a todas las cuentas de este dispositivo.</Text>
           <Card style={styles.card}>
             <View style={styles.row}>
               <Ionicons name="home-outline" size={22} color={colors.ink} />
@@ -65,12 +66,13 @@ export function Settings({ preferences, onChange, onClose }: SettingsProps & { o
               <Ionicons name="notifications-outline" size={22} color={colors.ink} />
               <Text style={[typography.subtitle, styles.ink]}>Avisos</Text>
             </View>
-            <Option title="Contador de avisos sin leer" description="Mostrar el número en la barra inferior."
+            <Option title="Contador de avisos sin leer" description="Mostrar el número en Inicio y en la barra inferior."
               value={preferences.showBadge} onChange={showBadge => onChange({ ...preferences, showBadge })} />
             <View style={styles.line} />
             <View style={styles.copy}>
               <Text style={[typography.label, styles.ink]}>Notificaciones del teléfono</Text>
-              <Text style={[typography.helper, styles.muted]}>No están disponibles en esta demo. Puedes consultar todos tus mensajes en Avisos.</Text>
+              <Text style={[typography.helper, styles.muted]}>Los avisos del teléfono dependen de tu sesión. La bandeja siempre está disponible.</Text>
+              {phone ?? <Text style={typography.helper}>Esta instalación no permite activar notificaciones.</Text>}
             </View>
           </Card>
           <Pressable onPress={reset} accessibilityRole="button" style={styles.reset}>

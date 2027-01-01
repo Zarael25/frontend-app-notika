@@ -2,6 +2,8 @@
   "expo": {
     "name": "Notika",
     "slug": "notika",
+    "owner": "luzmins-team",
+    "extra": { "eas": { "projectId": "956b39b1-14a8-4f97-884d-0c08ed05ef5d" } },
     "version": "0.1.0",
     "platforms": [
       "android",
@@ -9,12 +11,17 @@
     ],
     "icon": "./assets/icon.png",
     "android": {
+      "package": "bo.edu.donboscosucre.notika",
+      "googleServicesFile": "./google-services.json",
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-foreground.png",
         "backgroundColor": "#F8FAFC"
       }
     },
     "plugins": [
+      "./plugins/short-android-paths.cjs",
+      "expo-dev-client",
+      ["expo-notifications", { "defaultChannel": "notika" }],
       [
         "expo-splash-screen",
         {

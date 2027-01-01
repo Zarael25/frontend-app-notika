@@ -9,7 +9,7 @@ type ResponseData = {
   periods: { id: string; ordinal: Term; available: boolean }[];
   enrollments: {
     course: Course;
-    classes: { classEnrollmentId: string; subject: { name: string }; categories: Category[] }[];
+    classes: { classEnrollmentId: string; subject: { id:string; name: string }; categories: Category[] }[];
   }[];
 };
 
@@ -28,7 +28,7 @@ export function readContext(value: unknown) {
       const systems = /sistemas/i.test(name);
       const electronics = /electrónica/i.test(name);
       return {
-        id: classEnrollmentId, course, categories, name,
+        id: classEnrollmentId, subjectId:subject.id, course, categories, name,
         icon: design ? 'color-palette-outline' : systems ? 'desktop-outline' :
           electronics ? 'hardware-chip-outline' : 'book-outline',
         color: design ? 'violet' : electronics ? 'lime' : 'cyan',

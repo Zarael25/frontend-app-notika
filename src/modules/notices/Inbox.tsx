@@ -1,6 +1,7 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
+import { inboxView } from './messages';
 import { Card } from '../../shared/components/Card';
 import { colors, radius, spacing, typography } from '../../theme';
 import { useAcademic } from '../dashboard/academic';
@@ -20,9 +21,9 @@ export type InboxActions = {
 
 export function NoticeCard({ item, onRead, onGrades }: InboxActions & { item: Notice }) {
   const { subjects } = useAcademic();
-  const subject = subjects.find(s => s.id === item.subjectId);
+  const subject = subjects.find(s => s.id === item.gradeSeat);
   const type = types[item.kind];
-  const linked = subject && item.kind !== 'announcement';
+  const linked = subject && item.kind === 'grade';
   return (
     <Card style={[styles.card, !item.read && styles.unread]}>
       <View style={styles.row}>
@@ -31,11 +32,12 @@ export function NoticeCard({ item, onRead, onGrades }: InboxActions & { item: No
         </View>
         <View style={styles.flex}>
           <Text style={[typography.label, styles.ink]}>{type.label}</Text>
-          <Text style={[typography.helper, styles.muted]}>{subject?.name} · {item.date}</Text>
+          <Text style={[typography.helper, styles.muted]}>{item.subjectName ?? subject?.name} · {item.date}</Text>
         </View>
         {!item.read && <View accessibilityLabel="Sin leer" accessible style={styles.dot} />}
       </View>
       <Text style={[typography.cell, item.read ? styles.muted : styles.ink]}>{item.title}</Text>
+      {!!item.message && <Text style={[typography.body,styles.ink]}>{item.message}</Text>}
       <View style={styles.actions}>
         {item.read ? (
           <View style={styles.action}>
@@ -51,7 +53,7 @@ export function NoticeCard({ item, onRead, onGrades }: InboxActions & { item: No
         )}
         {linked && (
           <Pressable accessibilityRole="button" accessibilityLabel={`Ver notas de ${subject.name}`}
-            style={styles.action} onPress={() => { onRead([item]); onGrades(subject); }}>
+            style={styles.action} onPress={() => onGrades(subject)}>
             <Text style={[typography.navigation, styles.ink]}>Ver notas</Text>
             <Ionicons name="arrow-forward" size={16} color={colors.ink} />
           </Pressable>
@@ -61,42 +63,53 @@ export function NoticeCard({ item, onRead, onGrades }: InboxActions & { item: No
   );
 }
 
-export function Inbox({ items, filter, onFilter, ...actions }: InboxActions & {
+export function Inbox({ items, ...actions }: InboxActions & {
   items: Notice[];
-  filter: Subject | null;
-  onFilter: (subject: Subject | null) => void;
 }) {
   const { subjects } = useAcademic();
   const [expanded, setExpanded] = useState(false);
-  const visible = items.filter(item => !filter || filter.id === item.subjectId);
-  const unread = visible.filter(item => !item.read);
+  const [filter,setFilter]=useState<string|null>(null);
+  const [checked,setChecked]=useState(new Set<string>());
+  const options=new Map(subjects.map(s=>[s.id,s.name]));
+  for(const item of items)if(!options.has(item.subjectId))options.set(item.subjectId,item.subjectName||'Historial');
+  const {visible,unread,selected,periodUnread}=inboxView(items,filter,checked);
+  function mark(){
+    const rows=selected.length?selected:unread;
+    Alert.alert('Confirmar lectura',`Se marcarán como leídos ${rows.length} avisos de esta vista.`,[
+      {text:'Cancelar',style:'cancel'},
+      {text:'Marcar como leídos',onPress:()=>{setChecked(new Set());actions.onRead(rows);}},
+    ]);
+  }
   return (
     <View style={styles.list}>
       <Card style={styles.menu}>
         <Pressable accessibilityRole="button" accessibilityState={{ expanded }}
           onPress={() => setExpanded(!expanded)} style={styles.row}>
           <Ionicons name="filter-outline" size={19} color={colors.ink} />
-          <Text style={[typography.label, styles.flex]}>{filter?.name ?? 'Todas las materias'}</Text>
+          <Text style={[typography.label, styles.flex]}>{filter ? options.get(filter) : 'Todas las materias'}</Text>
           <Ionicons name={expanded ? 'chevron-up' : 'chevron-down'} size={18} color={colors.ink} />
         </Pressable>
-        {expanded && [null, ...subjects].map(subject => (
-          <Pressable key={subject?.id ?? 'all'} accessibilityRole="button"
+        {expanded && [null, ...options.keys()].map(subject => (
+          <Pressable key={subject ?? 'all'} accessibilityRole="button"
             accessibilityState={{ selected: subject === filter }}
-            onPress={() => { onFilter(subject); setExpanded(false); }} style={styles.row}>
-            <Text style={[typography.cell, styles.flex]}>{subject?.name ?? 'Todas las materias'}</Text>
+            onPress={() => { setFilter(subject); setChecked(new Set()); setExpanded(false); }} style={styles.row}>
+            <Text style={[typography.cell, styles.flex]}>{subject ? options.get(subject) : 'Todas las materias'}</Text>
             {subject === filter && <Ionicons name="checkmark" size={20} color={colors.ink} />}
           </Pressable>
         ))}
       </Card>
+      <Text accessibilityLiveRegion="polite" style={[typography.label, styles.muted]}>
+        {`Sin leer en esta vista (${unread.length}) · En el trimestre (${periodUnread})`}
+      </Text>
       {visible.length ? (
         <View style={styles.actions}>
           <Text accessibilityLiveRegion="polite" style={[typography.label, styles.muted]}>
-            {unread.length ? `${unread.length} sin leer` : filter ? 'Todo leído en esta materia' : 'Todo leído'}
+            {unread.length ? `${visible.length} en esta vista` : filter ? 'Todo leído en esta materia' : 'Todo leído'}
           </Text>
           {!!unread.length && (
-            <Pressable accessibilityRole="button" style={styles.action} onPress={() => actions.onRead(unread)}>
+            <Pressable accessibilityRole="button" style={styles.action} onPress={mark}>
               <Ionicons name="checkmark-done" size={19} color={colors.ink} />
-              <Text style={[typography.label, styles.ink]}>Marcar todos como leídos</Text>
+              <Text style={[typography.label, styles.ink]}>{selected.length?`Marcar selección (${selected.length})`:`Marcar visibles (${unread.length})`}</Text>
             </Pressable>
           )}
         </View>
@@ -106,7 +119,19 @@ export function Inbox({ items, filter, onFilter, ...actions }: InboxActions & {
           <Text style={[typography.cell, styles.muted]}>No hay avisos {filter ? 'de esta materia ' : ''}para este trimestre.</Text>
         </Card>
       )}
-      {visible.map(item => <NoticeCard key={item.id} item={item} {...actions} />)}
+      {visible.map(item => <View key={item.id}>
+        {!item.read && unread.length>1 && <Pressable accessibilityRole="checkbox"
+          accessibilityLabel={'Seleccionar '+item.title} accessibilityState={{checked:checked.has(item.id)}}
+          style={styles.action} onPress={()=>{
+            const next=new Set(checked);
+            if(next.has(item.id))next.delete(item.id);else next.add(item.id);
+            setChecked(next);
+          }}>
+          <Ionicons name={checked.has(item.id)?'checkbox':'square-outline'} size={21} color={colors.ink}/>
+          <Text style={typography.label}>Seleccionar</Text>
+        </Pressable>}
+        <NoticeCard item={item} {...actions} />
+      </View>)}
     </View>
   );
 }
